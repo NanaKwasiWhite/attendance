@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Ushers</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  #list { list-style: none; margin: 0 0 1.5rem; padding: 0; }
+  #list li { display: flex; align-items: center; gap: 1rem; padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  #list div { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+  #list strong { display: block; font-size: 1.2rem; }
+  #list .here { color: #0c6b45; font-weight: 600; }
+  #list button { white-space: nowrap; }
+  #service { font-weight: 600; }
+  #addForm { margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+<div class="weave"></div>
+<main class="page">
+  <p class="who" data-ministry></p>
+
+  <form id="login">
+    <h1>Usher desk</h1>
+    <p>Mark people who don’t have a phone, or whose phone isn’t working.</p>
+    <label for="password">Usher password</label>
+    <input id="password" type="password" autocomplete="current-password" autocapitalize="none" required>
+    <button class="main">Open the desk</button>
+    <p class="error" role="alert"></p>
+  </form>
+
+  <section id="closed" hidden>
+    <h1>Check-in is closed</h1>
+    <p id="next"></p>
+    <button id="again" class="main">Check again</button>
+  </section>
+
+  <section id="desk" hidden>
+    <h1 id="count"></h1>
+    <p id="service"></p>
+    <label for="search">Find a person</label>
+    <input id="search" type="search" placeholder="Name or last 4 digits of phone" autocomplete="off">
+    <p id="error" class="error" role="alert" hidden></p>
+    <ul id="list"></ul>
+    <p id="none" hidden>Nobody matches that. Add them as someone new.</p>
+    <button id="openAdd" class="plain">Add someone new</button>
+
+    <form id="addForm" hidden>
+      <label for="first">First name</label>
+      <input id="first" maxlength="40" autocomplete="off" required>
+      <label for="last">Surname</label>
+      <input id="last" maxlength="40" autocomplete="off" required>
+      <label for="phone">Phone number <span class="hint">(optional)</span></label>
+      <input id="phone" type="tel" inputmode="tel" autocomplete="off">
+      <button class="main">Add and mark present</button>
+      <p class="error" role="alert"></p>
+    </form>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="shared.js"></script>
+<script>
+let password = store.get('usher', sessionStorageSafe()) || '';
+let people = [];
+
+function draw() {
+  const words = $('search').value.toLowerCase().trim();
+  const found = people.filter(p => p.name.toLowerCase().includes(words) || (/^\d+$/.test(words) && p.phone.includes(words)));
+  const here = people.filter(p => p.present).length;
+  $('count').textContent = `${here} of ${people.length} present`;
+  $('none').hidden = found.length > 0 || !words;
+  $('list').replaceChildren(...found.map(p => {
+    const li = document.createElement('li');
+    const who = document.createElement('div');
+    const name = document.createElement('strong');
+    const note = document.createElement('span');
+    const button = document.createElement('button');
+    name.textContent = p.name;
+    note.textContent = p.present ? 'Present' : p.phone ? `Phone ends in ${p.phone}` : 'No phone number';
+    note.className = p.present ? 'here' : 'hint';
+    button.className = p.present ? 'link' : 'plain';
+    button.textContent = p.present ? 'Undo' : 'Mark present';
+    button.setAttribute('aria-label', `${button.textContent}: ${p.name}`);
+    button.onclick = () => change(p, button);
+    who.append(name, note);
+    li.append(who, button);
+    return li;
+  }));
+}
+
+function showError(text) {
+  $('error').textContent = text;
+  $('error').hidden = !text;
+}
+
+async function change(person, button) {
+  button.disabled = true;
+  showError('');
+  const out = await api(person.present ? 'unmark' : 'mark', { password, id: person.id });
+  if (out.status === 'present') person.present = true;
+  else if (out.status === 'ok') person.present = false;
+  else if (out.status === 'closed') return load();
+  else showError(MESSAGES[out.status] || MESSAGES.bad_request);
+  draw();
+}
+
+async function load() {
+  const out = await api('members', { password });
+  if (out.status === 'offline' || out.status === 'wrong_password') return out;
+  store.set('usher', password, sessionStorageSafe());
+  $('login').hidden = true;
+  $('desk').hidden = out.status !== 'ok';
+  $('closed').hidden = out.status === 'ok';
+  if (out.status === 'ok') {
+    people = out.members;
+    $('service').textContent = out.service.name;
+    draw();
+  } else {
+    $('next').textContent = nextText(out.next);
+  }
+  return out;
+}
+
+async function begin() {
+  const button = $('login').querySelector('button');
+  button.disabled = true;
+  const out = await load();
+  button.disabled = false;
+  $('login').querySelector('.error').textContent = MESSAGES[out.status] || '';
+}
+
+$('login').onsubmit = e => {
+  e.preventDefault();
+  password = $('password').value;
+  begin();
+};
+$('again').onclick = load;
+$('search').oninput = draw;
+$('openAdd').onclick = () => {
+  $('addForm').hidden = false;
+  $('openAdd').hidden = true;
+  $('first').focus();
+};
+$('addForm').onsubmit = async e => {
+  e.preventDefault();
+  const button = e.target.querySelector('button');
+  const error = e.target.querySelector('.error');
+  error.textContent = '';
+  button.disabled = true;
+  const out = await api('add', { password, first: $('first').value, last: $('last').value, phone: $('phone').value });
+  button.disabled = false;
+  if (out.status === 'closed') return load();
+  if (out.status !== 'present') {
+    error.textContent = MESSAGES[out.status] || MESSAGES.bad_request;
+    return;
+  }
+  e.target.reset();
+  e.target.hidden = true;
+  $('openAdd').hidden = false;
+  $('search').value = '';
+  load();
+};
+setInterval(() => { if (!$('desk').hidden && !document.hidden && $('addForm').hidden) load(); }, 30000);
+if (password) begin();
+</script>
+</body>
+</html>

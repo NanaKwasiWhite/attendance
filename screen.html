@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Service screen</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  #live { min-height: 100vh; min-height: 100svh; display: grid; grid-template-columns: auto 1fr; background: var(--service); color: var(--on-service); }
+  #qrSide { background: #fff; display: flex; align-items: center; justify-content: center; }
+  #qr { width: min(100vh, 58vw); aspect-ratio: 1; }
+  #qr svg { width: 100%; height: 100%; display: block; }
+  #words { display: flex; flex-direction: column; padding: 5vmin; min-width: 0; }
+  #words h1 { font-size: clamp(2.5rem, 6.2vw, 7rem); line-height: .98; font-weight: 900; }
+  #words p { font-size: clamp(1.1rem, 1.9vw, 2.1rem); max-width: 22em; }
+  #foot { margin-top: auto; }
+  #foot p { margin: 0; }
+  #here { font-weight: 800; }
+  #bar { height: 8px; background: rgba(255,255,255,.3); margin-top: 1.25rem; }
+  [data-colour="1"] #bar { background: rgba(27,31,59,.25); }
+  #bar i { display: block; height: 100%; background: currentColor; transform-origin: left; }
+  @media (orientation: portrait) {
+    #live { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    #qr { width: min(100vw, 62vh); }
+    #words h1 { font-size: clamp(2.5rem, 11vw, 6rem); }
+    #words p { font-size: clamp(1.1rem, 3.4vw, 2rem); }
+  }
+</style>
+</head>
+<body>
+<div id="desk">
+  <div class="weave"></div>
+  <main class="page">
+    <p class="who" data-ministry></p>
+    <form id="login">
+      <h1>Open the service screen</h1>
+      <p>Put this page on the projector, or on a tablet at the door.</p>
+      <label for="password">Usher password</label>
+      <input id="password" type="password" autocomplete="current-password" autocapitalize="none" required>
+      <button class="main">Show the code</button>
+      <p class="error" role="alert"></p>
+    </form>
+    <section id="closed" hidden>
+      <h1>Check-in is closed</h1>
+      <p id="next"></p>
+      <p>Leave this page open. The code appears by itself when check-in opens.</p>
+    </section>
+  </main>
+</div>
+
+<div id="live" hidden>
+  <div id="qrSide"><div id="qr"></div></div>
+  <div id="words">
+    <h1>Scan to check in</h1>
+    <p>Open your phone camera and point it at the code. The code changes every <span id="secs"></span> seconds.</p>
+    <p id="slow" hidden>Reconnecting to the internet.</p>
+    <div id="foot">
+      <p id="here"></p>
+      <p id="service"></p>
+      <div id="bar"><i></i></div>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="shared.js"></script>
+<script src="qrcode.js"></script>
+<script>
+let password = store.get('usher', sessionStorageSafe()) || '';
+let state = null;
+let offset = 0;
+let shown = '';
+
+function draw(code) {
+  if (code === shown) return;
+  shown = code;
+  const url = new URL('./', location.href);
+  url.search = '?c=' + code;
+  const qr = qrcode(0, 'M');
+  qr.addData(url.href);
+  qr.make();
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+}
+
+function tick() {
+  if (!state || state.status !== 'ok') return;
+  const now = (Date.now() + offset) / 1000 / state.seconds;
+  const current = state.codes.find(c => c.step === Math.floor(now));
+  $('slow').hidden = !!current;
+  $('qr').style.opacity = current ? 1 : .08;
+  if (current) draw(current.code);
+  $('bar').firstElementChild.style.transform = `scaleX(${1 - now % 1})`;
+}
+
+async function refresh() {
+  const out = await api('screen', { password });
+  if (out.status === 'offline') return out;
+  state = out;
+  offset = out.now - Date.now();
+  if (out.status === 'wrong_password') return out;
+  store.set('usher', password, sessionStorageSafe());
+  $('login').hidden = true;
+  const open = out.status === 'ok';
+  $('desk').hidden = open;
+  $('live').hidden = !open;
+  $('closed').hidden = open;
+  if (open) {
+    $('live').dataset.colour = out.service.colour;
+    $('secs').textContent = out.seconds;
+    $('service').textContent = out.service.name;
+    $('here').textContent = out.count === 1 ? '1 person here' : `${out.count} people here`;
+    tick();
+  } else {
+    $('next').textContent = nextText(out.next);
+  }
+  return out;
+}
+
+async function loop() {
+  while (true) {
+    await pause(20000);
+    const out = await refresh();
+    if (out.status === 'wrong_password') {
+      store.drop('usher', sessionStorageSafe());
+      return location.reload();
+    }
+  }
+}
+
+async function keepAwake() {
+  try { await navigator.wakeLock.request('screen'); } catch {}
+}
+
+async function begin() {
+  const button = $('login').querySelector('button');
+  button.disabled = true;
+  const out = await refresh();
+  button.disabled = false;
+  if (out.status === 'offline' || out.status === 'wrong_password') {
+    $('login').querySelector('.error').textContent = MESSAGES[out.status];
+    return;
+  }
+  keepAwake();
+  loop();
+}
+
+$('login').onsubmit = e => {
+  e.preventDefault();
+  password = $('password').value;
+  begin();
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state) keepAwake(); });
+setInterval(tick, 250);
+if (password) begin();
+</script>
+</body>
+</html>

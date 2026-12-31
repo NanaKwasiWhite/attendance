@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Check in</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  #present { min-height: 100vh; min-height: 100svh; background: var(--service); color: var(--on-service); display: flex; flex-direction: column; }
+  #present .body { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 2rem 1.25rem; width: 100%; max-width: 34rem; margin: 0 auto; }
+  #present h1 { font-size: clamp(3rem, 19vw, 7rem); line-height: .95; font-weight: 900; overflow-wrap: anywhere; margin-bottom: 1.25rem; }
+  #present .status { font-size: 1.6rem; font-weight: 700; line-height: 1.2; margin-bottom: 2rem; }
+  #time { font-size: 2.25rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  #present .link { align-self: flex-start; margin: 0 1.25rem 1rem; font-size: 1rem; }
+  #present .weave { animation: weave .7s steps(12) both; }
+  @keyframes weave { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+  @media (prefers-reduced-motion: reduce) { #present .weave { animation: none; } }
+</style>
+</head>
+<body>
+<div id="desk">
+  <div class="weave"></div>
+  <main class="page">
+    <p class="who" data-ministry></p>
+
+    <section id="notice" aria-live="polite">
+      <h1 id="noticeTitle">Checking you in</h1>
+      <p id="noticeText">This takes a few seconds.</p>
+      <button id="retry" class="main" hidden>Try again</button>
+    </section>
+
+    <form id="phoneForm" hidden>
+      <h1>Welcome</h1>
+      <p>Enter your phone number. If you have registered before, we’ll find you.</p>
+      <label for="phone">Phone number</label>
+      <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="024 123 4567" required>
+      <button class="main">Continue</button>
+      <p class="error" role="alert"></p>
+    </form>
+
+    <section id="choose" hidden>
+      <h1>Is this you?</h1>
+      <div id="matches" class="stack"></div>
+      <button id="notMe" class="link">No, register me as someone new</button>
+      <p class="error" role="alert"></p>
+    </section>
+
+    <form id="registerForm" hidden>
+      <h1>Register once</h1>
+      <p>Next time, you’ll only need to scan the code.</p>
+      <label for="first">First name</label>
+      <input id="first" autocomplete="given-name" maxlength="40" required>
+      <label for="last">Surname</label>
+      <input id="last" autocomplete="family-name" maxlength="40" required>
+      <fieldset>
+        <legend>Birthday <span class="hint">(optional)</span></legend>
+        <div class="pair">
+          <select id="day" aria-label="Day"><option value="">Day</option></select>
+          <select id="month" aria-label="Month"><option value="">Month</option></select>
+        </div>
+      </fieldset>
+      <p class="hint">Your details are kept in the ministry’s register and used only for attendance and follow-up.</p>
+      <button class="main">Register and check in</button>
+      <p class="error" role="alert"></p>
+    </form>
+  </main>
+</div>
+
+<section id="present" hidden aria-live="polite">
+  <div class="weave"></div>
+  <div class="body">
+    <h1 id="name"></h1>
+    <p class="status" id="status"></p>
+    <p id="serviceName"></p>
+    <p id="time"></p>
+  </div>
+  <button id="forget" class="link">This isn’t me</button>
+</section>
+
+<script src="config.js"></script>
+<script src="shared.js"></script>
+<script>
+const views = ['notice', 'phoneForm', 'choose', 'registerForm'];
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+for (let d = 1; d <= 31; d++) $('day').add(new Option(d, d));
+months.forEach(m => $('month').add(new Option(m, m)));
+
+const query = new URLSearchParams(location.search);
+const code = query.get('c');
+let ticket = '';
+let phone = '';
+
+function show(id) {
+  $('desk').hidden = false;
+  $('present').hidden = true;
+  views.forEach(v => { $(v).hidden = v !== id; });
+  const input = $(id).querySelector('input');
+  if (input) input.focus();
+}
+
+function notice(title, text, retry) {
+  $('noticeTitle').textContent = title;
+  $('noticeText').textContent = text;
+  $('retry').hidden = !retry;
+  show('notice');
+}
+
+function handle(out, form) {
+  if (out.status === 'present') return showPresent(out);
+  if (out.status === 'closed') return notice('Check-in is closed', nextText(out.next));
+  if (out.status === 'expired') return notice('Scan the code again', 'The code on the screen keeps changing. Point your camera at it once more to check in.');
+  if (out.status === 'phone_used') return notice('See an usher', MESSAGES.phone_used);
+  const text = MESSAGES[out.status] || MESSAGES.bad_request;
+  if (form) form.querySelector('.error').textContent = text;
+  else notice('Not checked in yet', text, true);
+}
+
+function showPresent(out) {
+  if (out.device) store.set('device', out.device);
+  store.set('name', out.name);
+  $('name').textContent = out.name;
+  $('status').textContent = out.already ? 'You’re already marked present.' : 'You’re marked present.';
+  const date = new Date(out.service.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('serviceName').textContent = `${out.service.name}, ${date}`;
+  $('present').dataset.colour = out.service.colour;
+  $('desk').hidden = true;
+  $('present').hidden = false;
+  const tick = () => { $('time').textContent = new Date().toLocaleTimeString('en-GB'); };
+  tick();
+  setInterval(tick, 1000);
+}
+
+async function send(form, action, data) {
+  const buttons = form.querySelectorAll('button');
+  form.querySelector('.error').textContent = '';
+  buttons.forEach(b => { b.disabled = true; });
+  const out = await api(action, { ticket, ...data });
+  buttons.forEach(b => { b.disabled = false; });
+  return out;
+}
+
+async function start() {
+  if (!code) return notice('Scan the code to check in', 'Point your phone camera at the code on the screen at the service.');
+  const name = store.get('name');
+  notice(name ? `Welcome back, ${name}` : 'Checking you in', 'This takes a few seconds.');
+  const out = await api('checkin', { code, device: store.get('device') });
+  if (out.status !== 'unknown') return handle(out);
+  ticket = out.ticket;
+  show('phoneForm');
+}
+
+$('retry').onclick = start;
+
+$('phoneForm').onsubmit = async e => {
+  e.preventDefault();
+  phone = $('phone').value;
+  const out = await send(e.target, 'lookup', { phone });
+  if (out.status !== 'ok') return handle(out, $('phoneForm'));
+  if (!out.matches.length) return show('registerForm');
+  $('matches').replaceChildren(...out.matches.map(m => {
+    const button = document.createElement('button');
+    button.className = 'main';
+    button.textContent = `Yes, I’m ${m.name}`;
+    button.onclick = async () => handle(await send($('choose'), 'link', { phone, id: m.id }), $('choose'));
+    return button;
+  }));
+  show('choose');
+};
+
+$('notMe').onclick = () => show('registerForm');
+
+$('registerForm').onsubmit = async e => {
+  e.preventDefault();
+  const birthday = $('day').value && $('month').value ? `${$('day').value} ${$('month').value}` : '';
+  handle(await send(e.target, 'register', { phone, first: $('first').value, last: $('last').value, birthday }), $('registerForm'));
+};
+
+$('forget').onclick = () => {
+  store.drop('device');
+  store.drop('name');
+  notice('This phone is cleared', 'Tell an usher, so they can correct today’s register and mark you present.');
+};
+
+if (code) history.replaceState(null, '', location.pathname);
+start();
+</script>
+</body>
+</html>
