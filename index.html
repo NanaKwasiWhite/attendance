@@ -14,6 +14,8 @@
   #time { font-size: 2.25rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
   #present .link { align-self: flex-start; margin: 0 1.25rem 1rem; font-size: 1rem; }
   #present .weave { animation: weave .7s steps(12) both; }
+  #scanner .frame { position: relative; aspect-ratio: 1; background: var(--ink); border-radius: 6px; overflow: hidden; margin-bottom: 1rem; }
+  #scanner video { width: 100%; height: 100%; object-fit: cover; display: block; }
   @keyframes weave { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
   @media (prefers-reduced-motion: reduce) { #present .weave { animation: none; } }
 </style>
@@ -28,6 +30,14 @@
       <h1 id="noticeTitle">Checking you in</h1>
       <p id="noticeText">This takes a few seconds.</p>
       <button id="retry" class="main" hidden>Try again</button>
+      <button id="openCamera" class="main" hidden>Open camera</button>
+    </section>
+
+    <section id="scanner" hidden>
+      <h1>Scan the code</h1>
+      <div class="frame"><video id="video" muted playsinline></video></div>
+      <p id="scanText" aria-live="polite"></p>
+      <button id="closeCamera" class="plain">Close camera</button>
     </section>
 
     <form id="phoneForm" hidden>
@@ -81,17 +91,18 @@
 <script src="config.js"></script>
 <script src="shared.js"></script>
 <script>
-const views = ['notice', 'phoneForm', 'choose', 'registerForm'];
+const views = ['notice', 'scanner', 'phoneForm', 'choose', 'registerForm'];
 const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 for (let d = 1; d <= 31; d++) $('day').add(new Option(d, d));
 months.forEach(m => $('month').add(new Option(m, m)));
 
 const query = new URLSearchParams(location.search);
-const code = query.get('c');
+let code = query.get('c');
 let ticket = '';
 let phone = '';
 
 function show(id) {
+  if (id !== 'scanner') stopCamera();
   $('desk').hidden = false;
   $('present').hidden = true;
   views.forEach(v => { $(v).hidden = v !== id; });
@@ -99,17 +110,18 @@ function show(id) {
   if (input) input.focus();
 }
 
-function notice(title, text, retry) {
+function notice(title, text, retry, camera) {
   $('noticeTitle').textContent = title;
   $('noticeText').textContent = text;
   $('retry').hidden = !retry;
+  $('openCamera').hidden = !camera;
   show('notice');
 }
 
 function handle(out, form) {
   if (out.status === 'present') return showPresent(out);
   if (out.status === 'closed') return notice('Check-in is closed', nextText(out.next));
-  if (out.status === 'expired') return notice('Scan the code again', 'The code on the screen keeps changing. Point your camera at it once more to check in.');
+  if (out.status === 'expired') return notice('Scan the code again', 'The code on the screen keeps changing. Scan it once more to check in.', false, true);
   if (out.status === 'phone_used') return notice('See an usher', MESSAGES.phone_used);
   const text = MESSAGES[out.status] || MESSAGES.bad_request;
   if (form) form.querySelector('.error').textContent = text;
@@ -141,7 +153,7 @@ async function send(form, action, data) {
 }
 
 async function start() {
-  if (!code) return notice('Scan the code to check in', 'Point your phone camera at the code on the screen at the service.');
+  if (!code) return askToScan();
   const name = store.get('name');
   notice(name ? `Welcome back, ${name}` : 'Checking you in', 'This takes a few seconds.');
   const out = await api('checkin', { code, device: store.get('device') });
@@ -150,6 +162,91 @@ async function start() {
   show('phoneForm');
 }
 
+const askToScan = () => notice('Scan the code to check in', 'Point your camera at the code on the screen at the service.', false, true);
+
+let stream = null;
+let scanning = 0;
+
+function stopCamera() {
+  scanning++;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+}
+
+function loadReader() {
+  if (window.jsQR) return Promise.resolve();
+  return new Promise((done, failed) => {
+    const script = document.createElement('script');
+    script.src = 'jsqr.js';
+    script.onload = done;
+    script.onerror = () => { script.remove(); failed(new Error('reader')); };
+    document.head.append(script);
+  });
+}
+
+function codeFrom(text) {
+  try {
+    const url = new URL(text);
+    const home = new URL('./', location.href);
+    return url.origin + url.pathname === home.origin + home.pathname ? url.searchParams.get('c') : null;
+  } catch {
+    return null;
+  }
+}
+
+async function openCamera() {
+  stopCamera();
+  const run = scanning;
+  show('scanner');
+  $('scanText').textContent = 'Starting the camera.';
+  try {
+    const [media] = await Promise.all([
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } } }),
+      loadReader()
+    ]);
+    if (run !== scanning) return media.getTracks().forEach(t => t.stop());
+    stream = media;
+    $('video').srcObject = media;
+    await $('video').play();
+  } catch (err) {
+    if (run !== scanning) return;
+    const text = err.name === 'NotAllowedError'
+      ? 'The camera is blocked for this page. Allow it in your browser settings, or scan with your phone’s own camera app.'
+      : 'The camera couldn’t start here. Scan with your phone’s own camera app instead.';
+    return notice('No camera', text, false, true);
+  }
+  $('scanText').textContent = 'Hold the code inside the square.';
+  read(run);
+}
+
+async function read(run) {
+  const video = $('video');
+  const canvas = document.createElement('canvas');
+  const pen = canvas.getContext('2d', { willReadFrequently: true });
+  while (run === scanning) {
+    const side = Math.min(video.videoWidth, video.videoHeight);
+    if (side) {
+      canvas.width = canvas.height = Math.min(side, 640);
+      pen.drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, canvas.width, canvas.width);
+      const found = jsQR(pen.getImageData(0, 0, canvas.width, canvas.width).data, canvas.width, canvas.width);
+      if (found && found.data) {
+        const scanned = codeFrom(found.data);
+        if (scanned) {
+          code = scanned;
+          return start();
+        }
+        $('scanText').textContent = 'That isn’t the attendance code. Scan the one on the service screen.';
+      }
+    }
+    await pause(120);
+  }
+}
+
+$('openCamera').onclick = openCamera;
+$('closeCamera').onclick = askToScan;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !$('scanner').hidden) askToScan();
+});
 $('retry').onclick = start;
 
 $('phoneForm').onsubmit = async e => {

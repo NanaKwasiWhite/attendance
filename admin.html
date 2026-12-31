@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .page { max-width: 46rem; }
+  #login { max-width: 27.5rem; }
+  nav { display: flex; gap: 1.5rem; border-bottom: 2px solid var(--ink); margin-bottom: 1.75rem; }
+  nav button { background: none; border: 0; border-radius: 0; padding: .5rem 0; color: var(--soft); border-bottom: 6px solid transparent; }
+  nav button[aria-current] { color: var(--ink); border-color: #f7b500; }
+  h2 { font-size: 1.5rem; line-height: 1.15; font-weight: 800; margin: 2.5rem 0 .5rem; }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+  .head h1 { margin: 0; }
+  .rows { list-style: none; margin: 0; padding: 0; }
+  .rows li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+  .rows .what { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+  .rows strong { display: block; font-size: 1.2rem; }
+  .rows .number { font-size: 1.75rem; font-weight: 800; min-width: 2.2ch; text-align: right; font-variant-numeric: tabular-nums; }
+  .rows a, .rows .link { font-weight: 600; color: inherit; text-underline-offset: 3px; padding: .6rem 0; min-height: 0; }
+  dialog { border: 0; border-radius: 8px; padding: 1.5rem; width: min(30rem, calc(100vw - 1.5rem)); max-height: calc(100vh - 1.5rem); color: var(--ink); background: var(--paper); }
+  dialog::backdrop { background: rgba(27, 31, 59, .6); }
+  dialog h1 { font-size: 1.75rem; }
+  .times { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .times input { min-width: 0; padding-inline: .5rem; font-size: 1.1rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .actions .main { width: auto; flex: 1; }
+  .danger { background: var(--alert); border-color: var(--alert); }
+  .extra { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: .75rem; display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+  .extra .link { color: var(--alert); }
+  #pass { font-size: 1.5rem; font-weight: 700; letter-spacing: .04em; margin: 0 0 .75rem; }
+</style>
+</head>
+<body>
+<div class="weave"></div>
+<main class="page">
+  <p class="who" data-ministry></p>
+
+  <form id="login">
+    <h1>Admin</h1>
+    <p>Manage members, services and attendance.</p>
+    <label for="password">Admin password</label>
+    <input id="password" type="password" autocomplete="current-password" autocapitalize="none" required>
+    <button class="main">Open admin</button>
+    <p class="error" role="alert"></p>
+  </form>
+
+  <div id="desk" hidden>
+    <nav>
+      <button data-tab="members">Members</button>
+      <button data-tab="attendance">Attendance</button>
+      <button data-tab="services">Services</button>
+    </nav>
+    <p id="problem" class="error" role="alert" hidden></p>
+
+    <section id="members">
+      <div class="head"><h1 id="memberCount"></h1><button id="addMember" class="plain">Add member</button></div>
+      <label for="search">Find a member</label>
+      <input id="search" type="search" placeholder="Name or phone number" autocomplete="off">
+      <ul id="memberList" class="rows"></ul>
+      <p id="noMembers" hidden></p>
+    </section>
+
+    <section id="attendance" hidden>
+      <h1>Attendance</h1>
+      <ul id="heldList" class="rows"></ul>
+      <p id="noHeld" hidden>No attendance yet. Services appear here after the first check-in.</p>
+      <h2>Follow up</h2>
+      <p>Members who have missed three or more services in a row.</p>
+      <ul id="followList" class="rows"></ul>
+      <p id="noFollow" class="hint" hidden>Nobody right now.</p>
+    </section>
+
+    <section id="services" hidden>
+      <div class="head"><h1>Services</h1><button id="addService" class="plain">Add service</button></div>
+      <p>Check-in only works between the opening and closing times.</p>
+      <ul id="serviceList" class="rows"></ul>
+      <h2>Usher password</h2>
+      <p>For the service screen and the usher desk.</p>
+      <p id="pass"></p>
+      <button id="newPass" class="plain">Change usher password</button>
+    </section>
+  </div>
+</main>
+
+<dialog id="memberBox">
+  <form id="memberForm">
+    <h1 id="memberTitle"></h1>
+    <label for="first">First name</label>
+    <input id="first" maxlength="40" autocomplete="off" required>
+    <label for="last">Surname</label>
+    <input id="last" maxlength="40" autocomplete="off" required>
+    <label for="phone">Phone number <span class="hint">(optional)</span></label>
+    <input id="phone" type="tel" inputmode="tel" autocomplete="off">
+    <fieldset>
+      <legend>Birthday <span class="hint">(optional)</span></legend>
+      <div class="pair">
+        <select id="day" aria-label="Day"><option value="">Day</option></select>
+        <select id="month" aria-label="Month"><option value="">Month</option></select>
+      </div>
+    </fieldset>
+    <div class="actions"><button class="main">Save member</button><button type="button" class="plain" data-close>Cancel</button></div>
+    <p class="error" role="alert"></p>
+    <div class="extra" id="memberExtra">
+      <button type="button" id="unlink" class="link"></button>
+      <button type="button" id="removeMember" class="link">Remove member</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="serviceBox">
+  <form id="serviceForm">
+    <h1 id="serviceTitle"></h1>
+    <label for="serviceName">Name</label>
+    <input id="serviceName" maxlength="40" autocomplete="off" required>
+    <label for="serviceDay">Day</label>
+    <select id="serviceDay"></select>
+    <div id="dateBox"><label for="serviceDate">Date</label><input id="serviceDate" type="date"></div>
+    <div class="pair times">
+      <div><label for="opens">Opens</label><input id="opens" type="time" required></div>
+      <div><label for="closes">Closes</label><input id="closes" type="time" required></div>
+    </div>
+    <div class="actions"><button class="main">Save service</button><button type="button" class="plain" data-close>Cancel</button></div>
+    <p class="error" role="alert"></p>
+    <div class="extra" id="serviceExtra"><button type="button" id="removeService" class="link">Remove service</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirmBox">
+  <form id="confirmForm">
+    <h1 id="confirmTitle"></h1>
+    <p id="confirmText"></p>
+    <div class="actions"><button id="confirmYes" class="main danger"></button><button type="button" class="plain" data-close>Cancel</button></div>
+    <p class="error" role="alert"></p>
+  </form>
+</dialog>
+
+<dialog id="peopleBox">
+  <h1 id="peopleTitle"></h1>
+  <p id="peopleNote" class="hint"></p>
+  <ul id="peopleList" class="rows"></ul>
+  <p></p>
+  <button type="button" class="plain" data-close>Close</button>
+</dialog>
+
+<script src="config.js"></script>
+<script src="shared.js"></script>
+<script>
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+for (let d = 1; d <= 31; d++) $('day').add(new Option(d, d));
+months.forEach(m => $('month').add(new Option(m, m)));
+days.forEach(d => $('serviceDay').add(new Option(`Every ${d}`, d)));
+$('serviceDay').add(new Option('One date only', 'date'));
+
+let password = store.get('admin', sessionStorageSafe()) || '';
+let data = null;
+let member = null;
+let service = null;
+let onConfirm = null;
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const niceDate = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+const nicePhone = p => p.replace(/^(0\d{2})(\d{3})(\d{4})$/, '$1 $2 $3');
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function row(title, note, ...rest) {
+  const li = el('li');
+  const what = el('div', '', 'what');
+  what.append(el('strong', title), el('span', note, 'hint'));
+  li.append(what, ...rest);
+  return li;
+}
+
+function button(text, label, action) {
+  const b = el('button', text, 'link');
+  b.setAttribute('aria-label', label);
+  b.onclick = action;
+  return b;
+}
+
+function openTab(name) {
+  ['members', 'attendance', 'services'].forEach(t => { $(t).hidden = t !== name; });
+  document.querySelectorAll('nav button').forEach(b => {
+    if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+}
+
+function drawMembers() {
+  const words = $('search').value.toLowerCase().trim();
+  const digits = words.replace(/\s/g, '');
+  const found = data.members.filter(m => `${m.first} ${m.last}`.toLowerCase().includes(words) || (/^\d+$/.test(digits) && m.phone.includes(digits)));
+  $('memberCount').textContent = plural(data.members.length, 'member', 'members');
+  $('noMembers').hidden = found.length > 0;
+  $('noMembers').textContent = words ? 'Nobody matches that.' : 'No members yet. They appear here when they register, or you can add them.';
+  $('memberList').replaceChildren(...found.map(m => {
+    const name = `${m.first} ${m.last}`;
+    const seen = m.times ? `Present ${plural(m.times, 'time', 'times')}, last on ${niceDate(m.lastSeen)}` : 'Not present yet';
+    return row(name, `${m.phone ? nicePhone(m.phone) : 'No phone number'}. ${seen}.`, button('Edit', `Edit ${name}`, () => editMember(m)));
+  }));
+}
+
+function drawAttendance() {
+  $('noHeld').hidden = data.held.length > 0;
+  $('heldList').replaceChildren(...data.held.map(s => {
+    const notes = [plural(s.isNew, 'first-timer', 'first-timers')];
+    if (s.phone) notes.push(`${s.phone} found by phone number`);
+    if (s.usher) notes.push(`${s.usher} marked by an usher`);
+    return row(`${s.name}, ${niceDate(s.date)}`, notes.join(', '), el('span', String(s.present), 'number'), button('See who', `See who came to ${s.name} on ${niceDate(s.date)}`, () => showPeople(s)));
+  }));
+  $('noFollow').hidden = data.followUp.length > 0;
+  $('followList').replaceChildren(...data.followUp.map(f => {
+    const links = [];
+    if (f.phone) {
+      const call = el('a', 'Call');
+      call.href = 'tel:' + (f.phone[0] === '0' ? f.phone : '+' + f.phone);
+      call.setAttribute('aria-label', `Call ${f.name}`);
+      const chat = el('a', 'WhatsApp');
+      chat.href = 'https://wa.me/' + f.phone.replace(/^0/, '233');
+      chat.target = '_blank';
+      chat.rel = 'noopener';
+      chat.setAttribute('aria-label', `WhatsApp ${f.name}`);
+      links.push(call, chat);
+    }
+    return row(f.name, `Missed ${f.missed} in a row. ${f.last === 'Never' ? 'Has not been present yet' : 'Last present ' + niceDate(f.last)}.`, ...links);
+  }));
+}
+
+function drawServices() {
+  $('serviceList').replaceChildren(...data.services.map(s => {
+    const when = days.includes(s.day) ? `Every ${s.day}` : /^\d{4}-/.test(s.day) ? niceDate(s.day) : s.day;
+    return row(s.name, `${when}, ${s.opens} to ${s.closes}`, button('Edit', `Edit ${s.name}`, () => editService(s)));
+  }));
+  $('pass').textContent = data.usherPassword;
+}
+
+async function load() {
+  const out = await api('adminLoad', { password });
+  $('problem').hidden = out.status === 'ok' || !data;
+  if (out.status !== 'ok') {
+    $('problem').textContent = MESSAGES[out.status] || MESSAGES.bad_request;
+    return out;
+  }
+  data = out;
+  store.set('admin', password, sessionStorageSafe());
+  $('login').hidden = true;
+  $('desk').hidden = false;
+  drawMembers();
+  drawAttendance();
+  drawServices();
+  return out;
+}
+
+async function submit(form, action, values) {
+  const buttons = form.querySelectorAll('button');
+  const error = form.querySelector('.error');
+  error.textContent = '';
+  buttons.forEach(b => { b.disabled = true; });
+  const out = await api(action, { password, ...values });
+  if (out.status === 'ok') {
+    await load();
+    form.closest('dialog').close();
+  } else {
+    error.textContent = MESSAGES[out.status] || MESSAGES.bad_request;
+  }
+  buttons.forEach(b => { b.disabled = false; });
+}
+
+function editMember(m) {
+  member = m;
+  $('memberForm').reset();
+  $('memberForm').querySelector('.error').textContent = '';
+  $('memberTitle').textContent = m ? 'Edit member' : 'Add member';
+  $('memberExtra').hidden = !m;
+  if (m) {
+    $('first').value = m.first;
+    $('last').value = m.last;
+    $('phone').value = nicePhone(m.phone);
+    const [d, name] = (m.birthday || '').split(' ');
+    $('day').value = d || '';
+    $('month').value = name || '';
+    $('unlink').hidden = !m.phones;
+    $('unlink').textContent = `Forget ${plural(m.phones, 'phone', 'phones')}`;
+  }
+  $('memberBox').showModal();
+}
+
+function editService(s) {
+  service = s;
+  $('serviceForm').reset();
+  $('serviceForm').querySelector('.error').textContent = '';
+  $('serviceTitle').textContent = s ? 'Edit service' : 'Add service';
+  $('serviceExtra').hidden = !s;
+  if (s) {
+    $('serviceName').value = s.name;
+    $('serviceDay').value = days.includes(s.day) ? s.day : 'date';
+    $('serviceDate').value = days.includes(s.day) ? '' : s.day;
+    $('opens').value = time24(s.opens);
+    $('closes').value = time24(s.closes);
+  }
+  dateToggle();
+  $('serviceBox').showModal();
+}
+
+function time24(text) {
+  const m = text.trim().match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*(am|pm)?$/i);
+  if (!m) return '';
+  const hour = m[3] ? m[1] % 12 + (m[3].toLowerCase() === 'pm' ? 12 : 0) : Number(m[1]);
+  return `${String(hour).padStart(2, '0')}:${m[2]}`;
+}
+
+function dateToggle() {
+  const one = $('serviceDay').value === 'date';
+  $('dateBox').hidden = !one;
+  $('serviceDate').required = one;
+}
+
+function ask(title, text, yes, action, values) {
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  $('confirmForm').querySelector('.error').textContent = '';
+  $('confirmTitle').textContent = title;
+  $('confirmText').textContent = text;
+  $('confirmYes').textContent = yes;
+  onConfirm = () => submit($('confirmForm'), action, values);
+  $('confirmBox').showModal();
+}
+
+async function showPeople(s) {
+  $('peopleTitle').textContent = s.name;
+  $('peopleNote').textContent = `${niceDate(s.date)}. Loading.`;
+  $('peopleList').replaceChildren();
+  $('peopleBox').showModal();
+  const out = await api('adminAttendees', { password, date: s.date, name: s.name });
+  if (out.status !== 'ok') {
+    $('peopleNote').textContent = MESSAGES[out.status] || MESSAGES.bad_request;
+    return;
+  }
+  $('peopleNote').textContent = `${niceDate(s.date)}. ${plural(out.people.length, 'person', 'people')}.`;
+  const how = { Registered: 'registered', 'Saved phone': 'scanned', 'Phone number': 'scanned, found by phone number', Usher: 'marked by an usher' };
+  $('peopleList').replaceChildren(...out.people.map(p => row(p.name, `${p.time}, ${how[p.how] || p.how}${p.isNew ? ', first time' : ''}`)));
+}
+
+$('memberForm').onsubmit = e => {
+  e.preventDefault();
+  const birthday = $('day').value && $('month').value ? `${$('day').value} ${$('month').value}` : '';
+  submit(e.target, 'adminSaveMember', { id: member ? member.id : '', first: $('first').value, last: $('last').value, phone: $('phone').value, birthday });
+};
+$('serviceForm').onsubmit = e => {
+  e.preventDefault();
+  const day = $('serviceDay').value === 'date' ? $('serviceDate').value : $('serviceDay').value;
+  submit(e.target, 'adminSaveService', { row: service ? service.row : 0, oldName: service ? service.name : '', name: $('serviceName').value, day, opens: $('opens').value, closes: $('closes').value });
+};
+$('confirmForm').onsubmit = e => {
+  e.preventDefault();
+  onConfirm();
+};
+$('removeMember').onclick = () => ask(`Remove ${member.first} ${member.last}?`, 'Their name, phone number and birthday are deleted. Past attendance totals stay the same.', 'Remove member', 'adminRemoveMember', { id: member.id });
+$('unlink').onclick = () => ask(`Forget ${member.first}’s ${member.phones === 1 ? 'phone' : 'phones'}?`, 'Use this when a phone is lost, sold or shared. Next time, they enter their phone number once and carry on as normal.', 'Forget', 'adminForgetPhones', { id: member.id });
+$('removeService').onclick = () => ask(`Remove ${service.name}?`, 'Check-in stops working for it. Past attendance is kept.', 'Remove service', 'adminRemoveService', { row: service.row, oldName: service.name });
+$('newPass').onclick = () => ask('Change the usher password?', 'The current one stops working straight away. Ushers and the service screen will need the new one.', 'Change password', 'adminNewUsherPassword', {});
+$('addMember').onclick = () => editMember(null);
+$('addService').onclick = () => editService(null);
+$('serviceDay').onchange = dateToggle;
+$('search').oninput = drawMembers;
+document.querySelectorAll('nav button').forEach(b => { b.onclick = () => openTab(b.dataset.tab); });
+document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+
+async function begin() {
+  const submitButton = $('login').querySelector('button');
+  submitButton.disabled = true;
+  const out = await load();
+  submitButton.disabled = false;
+  $('login').querySelector('.error').textContent = out.status === 'ok' ? '' : MESSAGES[out.status] || 'The Google script needs updating. Publish the new version, then try again.';
+}
+
+$('login').onsubmit = e => {
+  e.preventDefault();
+  password = $('password').value;
+  begin();
+};
+openTab('members');
+if (password) begin();
+</script>
+</body>
+</html>

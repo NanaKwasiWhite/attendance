@@ -29,6 +29,12 @@ const MESSAGES = {
   bad_name: 'Enter both a first name and a surname.',
   bad_request: 'That didn’t work. Refresh the page and try again.',
   wrong_password: 'That password is not correct. The Attendance menu in the Google Sheet shows the current one.',
+  duplicate: 'Someone with that name and phone number is already registered.',
+  bad_day: 'Choose a day, or a date for a one-off service.',
+  bad_times: 'Closing time must be later than opening time, on the same day.',
+  same_service: 'There is already a service with that name on that day. Give this one a different name.',
+  service_open: 'This service is open now. Rename it after it closes, so today’s attendance stays together.',
+  changed: 'This was changed somewhere else. Refresh the page and try again.',
   phone_used: 'This phone has already checked someone in for this service. Ask an usher to mark you present.'
 };
 
